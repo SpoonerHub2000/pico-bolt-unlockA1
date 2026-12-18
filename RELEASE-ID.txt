@@ -1,0 +1,10 @@
+Pico BOLT Unlock - release integrity id
+
+RELEASE-ID: 4D63-D7F9-2316-D37A
+
+This id is the first 16 hex digits of the SHA-256 of the SHA256SUMS file.
+Verify the files:    sha256sum -c SHA256SUMS
+Recompute this id:   sha256sum SHA256SUMS   (first 16 hex digits)
+Full SHA256SUMS hash: 4d63d7f92316d37ad9afb1fb97fa53ae252a6909a4701acaa7bad2d55552752a
+
+If the files are intact, this id will match. If it differs, the release was changed.

@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pico BOLT Unlock</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+         line-height: 1.55; margin: 0; background: #f6f7f9; color: #1a1a1a; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #15171a; color: #e6e6e6; }
+    a { color: #7db3ff; }
+    code, pre { background: #0e0f12 !important; color: #e6e6e6; }
+    .card { background: #1e2126; border-color: #2c313a; }
+    th { background: #23272e; }
+    td, th { border-color: #2c313a; }
+    .warn { background: #3a2a12; border-color: #7a5a1e; }
+  }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 24px 18px 80px; }
+  h1 { font-size: 1.9rem; margin: 0 0 .2em; }
+  h2 { margin-top: 2em; border-bottom: 1px solid #ccc; padding-bottom: .2em; }
+  .card { background: #fff; border: 1px solid #e2e5ea; border-radius: 10px;
+          padding: 2px 18px; margin: 14px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: .95rem; }
+  td, th { border: 1px solid #d7dbe0; padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: #eef1f5; }
+  code { background: #eceff3; padding: 1px 5px; border-radius: 4px;
+         font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .9em; }
+  pre { background: #eceff3; padding: 14px; border-radius: 8px; overflow: auto;
+        font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .83rem; line-height: 1.4; }
+  .codeblock { position: relative; margin: 10px 0; }
+  .copy-btn { position: absolute; top: 8px; right: 8px; font-size: .8rem;
+              padding: 4px 10px; border: 1px solid #99a; border-radius: 6px;
+              background: #fff; color: #1a1a1a; cursor: pointer; }
+  .copy-btn:hover { background: #eef; }
+  .copy-btn.done { background: #2e7d32; color: #fff; border-color: #2e7d32; }
+  .warn { background: #fff6e0; border: 1px solid #e3b955; border-radius: 8px; padding: 2px 16px; }
+  .muted { color: #777; font-size: .9rem; }
+  footer { margin-top: 40px; color: #777; font-size: .85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Pico BOLT Unlock</h1>
+<p>A small tool that turns a <strong>Raspberry Pi Pico</strong> into a serial helper for
+Broadcom <strong>BOLT</strong> bootloader set-top boxes. It interrupts the box's automatic
+boot, drops it to the <code>BOLT&gt;</code> prompt, and then becomes a <strong>transparent serial
+bridge</strong> so you (or a follow-on program) can run BOLT commands. Every byte that crosses the
+Pico is echoed to the Pico's USB serial console and logged to a file on the Pico's flash.</p>
+<p>Written in <strong>MicroPython</strong>. Runs on a bare Pico with nothing attached but three wires
+to the box's serial header.</p>
+
+<div class="warn">
+<p>⚠️ <strong>This interacts with device firmware.</strong> Reaching the bootloader is read-only and
+reversible, but the optional <code>apply</code> command writes persistent NVRAM. Read
+<a href="#tested">What is tested / untested</a> before you use it. No warranty — use at your own risk.</p>
+</div>
+
+<p class="muted">This page is a browser-readable copy of the same content in <code>README.md</code> and
+<code>FLASH-AND-WIRE.md</code>. The full source of <code>main.py</code> and <code>config.json</code> is
+included below with copy buttons, so everything you need can be copied straight from here. Verify the
+download with <code>SHA256SUMS</code> / <code>RELEASE-ID.txt</code> (see the end).</p>
+
+<h2>What it does</h2>
+<div class="card">
+<ol>
+<li>You power-cycle the box. The Pico watches the serial console, interrupts the automatic startup,
+and sends the unlock sequence until it sees the <code>BOLT&gt;</code> prompt.</li>
+<li>Once <code>BOLT&gt;</code> is reached it <strong>goes transparent</strong>: whatever you type on the
+Pico's USB serial goes straight to the box, and the box's replies come straight back. A next step — a
+person at a terminal, or an automated program — can now run any BOLT command (e.g. to point the box at a
+new boot image).</li>
+<li>Press <strong>Ctrl-]</strong> to leave transparent mode and return to the <code>pico&gt;</code> console.</li>
+</ol>
+<p>It does <strong>nothing</strong> to the box until you type a command. <code>detect</code> is read-only.</p>
+</div>
+
+<h3>Commands (type at the <code>pico&gt;</code> prompt)</h3>
+<table>
+<tr><th>Command</th><th>What it does</th></tr>
+<tr><td><code>unlock</code></td><td>Reach <code>BOLT&gt;</code>, then go transparent. <strong>This is the main command.</strong></td></tr>
+<tr><td><code>detect</code></td><td>Reach <code>BOLT&gt;</code> and print the box's identity. Changes nothing.</td></tr>
+<tr><td><code>bridge</code></td><td>Go transparent again (if you came back with Ctrl-]).</td></tr>
+<tr><td><code>apply</code></td><td>Write the NVRAM variables listed in <code>config.json</code> → <code>writes</code> (empty by default; backs up first, shows them, 5 s cancel, reads back).</td></tr>
+<tr><td><code>revert</code></td><td>Restore the NVRAM values a previous <code>apply</code> backed up.</td></tr>
+<tr><td><code>log</code></td><td>Show the log file name and size.</td></tr>
+<tr><td><code>show</code> / <code>save</code> / <code>help</code></td><td>Print settings / save settings / list commands.</td></tr>
+</table>
+
+<h2>Output logging</h2>
+<div class="card">
+<p>Everything is echoed live to the Pico's <strong>USB serial console</strong> and <strong>also appended</strong>
+to <code>session.log</code> on the Pico's flash drive. After a run, open the Pico's drive on your PC and copy
+<code>session.log</code> off to keep a record or send it for a bug report. If the flash can't be written, the
+serial echo still works — copy the text from your terminal. Set <code>"logfile": ""</code> to turn file logging off.</p>
+</div>
+
+<h2>Setup — flash and wire</h2>
+<div class="card">
+<h3>1. Flash MicroPython onto the Pico</h3>
+<ol>
+<li>Download the MicroPython UF2 for your board from <a href="https://micropython.org/download/">micropython.org/download</a>
+(Raspberry Pi Pico or Pico W).</li>
+<li>Hold <strong>BOOTSEL</strong> and plug the Pico into your PC. A drive <strong>RPI-RP2</strong> appears; release the button.</li>
+<li>Drag the <code>.uf2</code> onto <strong>RPI-RP2</strong>. The Pico reboots into MicroPython.</li>
+</ol>
+<h3>2. Copy the tool onto the Pico</h3>
+<p>Use <a href="https://thonny.org/">Thonny</a> (pick interpreter “MicroPython (Raspberry Pi Pico)”, then
+View → Files, and save <code>main.py</code> and <code>config.json</code> to the Pico), or <code>mpremote</code>:</p>
+<div class="codeblock"><button class="copy-btn">Copy</button><pre>pip install mpremote
+mpremote connect auto fs cp main.py :main.py
+mpremote connect auto fs cp config.json :config.json</pre></div>
+<h3>3. Wire to the box serial console (3.3 V logic only)</h3>
+<div class="warn"><p>⚠️ Confirm your box's serial voltage is 3.3 V. <strong>Never</strong> connect the box's 5 V / VCC to the Pico.</p></div>
+<table>
+<tr><th>Pico pin (physical)</th><th>Pico signal</th><th>Connect to box</th></tr>
+<tr><td>Pin 1</td><td>GP0 (TX)</td><td>box serial <strong>RX</strong></td></tr>
+<tr><td>Pin 2</td><td>GP1 (RX)</td><td>box serial <strong>TX</strong></td></tr>
+<tr><td>Pin 3</td><td>GND</td><td>box <strong>GND</strong></td></tr>
+</table>
+<p>TX/RX are crossed. If you see nothing or garbage, <strong>swap GP0 and GP1</strong> and check GND.
+Serial is <strong>115200 8N1, no flow control</strong> (change <code>baud</code> if your box differs).</p>
+<h3>4. Run it</h3>
+<ol>
+<li>Plug the Pico into your PC and open a serial terminal to its USB port (Thonny Shell, PuTTY/Tera Term, or
+<code>screen /dev/tty.usbmodem* 115200</code>).</li>
+<li>You should see <code>pico&gt;</code> and a <code>ready.</code> line (press Enter if not).</li>
+<li>Type <code>detect</code> and power-cycle the box when told — it prints identity, changes nothing.</li>
+<li>Type <code>unlock</code> and power-cycle again — it reaches <code>BOLT&gt;</code> and goes transparent.
+Ctrl-] returns to <code>pico&gt;</code>.</li>
+</ol>
+<h3>5. Get the log</h3>
+<div class="codeblock"><button class="copy-btn">Copy</button><pre>mpremote connect auto fs cp :session.log session.log</pre></div>
+<p>(or in Thonny's Files pane, right-click <code>session.log</code> on the Pico → Download). Send that file with any bug report.</p>
+</div>
+
+<h2>Configuration (<code>config.json</code>)</h2>
+<table>
+<tr><th>Key</th><th>Meaning</th></tr>
+<tr><td><code>baud</code></td><td>Box serial speed. <code>115200</code> for the reference box.</td></tr>
+<tr><td><code>unlock_code</code></td><td>Key sequence sent to break into BOLT on the reference box. May differ on other boxes.</td></tr>
+<tr><td><code>prompt</code></td><td>Bootloader prompt to wait for (<code>BOLT&gt;</code>).</td></tr>
+<tr><td><code>triggers</code></td><td>Boot-log strings telling the Pico when to send the unlock code.</td></tr>
+<tr><td><code>reach_timeout_s</code></td><td>How long to keep trying to reach the prompt.</td></tr>
+<tr><td><code>interrupt_s</code></td><td>Cancel window (seconds) before any NVRAM write.</td></tr>
+<tr><td><code>line_ending</code></td><td>Line ending for bridged lines: <code>CR</code>, <code>LF</code>, <code>CRLF</code>, <code>NONE</code>.</td></tr>
+<tr><td><code>logfile</code></td><td>Log file name on the Pico flash. <code>""</code> disables file logging.</td></tr>
+<tr><td><code>require_profile</code></td><td>If <code>true</code>, <code>apply</code>/<code>revert</code> refuse an unrecognised box.</td></tr>
+<tr><td><code>writes</code></td><td>List of <code>[NAME, VALUE]</code> NVRAM pairs for <code>apply</code> (<code>""</code> = unset). Empty = write nothing.</td></tr>
+</table>
+<p><strong>Device profiles:</strong> <code>main.py</code> has a <code>PROFILES</code> list near the top.
+<code>apply</code>/<code>revert</code> only proceed on a matching box (unless <code>require_profile</code> is
+<code>false</code>). The shipped profile is the box this tool was developed against. Run <code>detect</code>
+first to see what your box reports, then add your own entry.</p>
+
+<h2 id="tested">What is tested / untested</h2>
+<div class="warn">
+<ul>
+<li><strong>Reaching <code>BOLT&gt;</code> and the transparent bridge</strong> were exercised on one reference box
+(Broadcom BCM7252 / HYBROAD eMMC, BOLT 1.05). Reaching the prompt and <code>detect</code> are read-only.</li>
+<li><strong><code>apply</code> (persistent NVRAM writes)</strong> changes the box's boot configuration. Reversible
+with <code>revert</code> <em>if the box stays reachable</em>, but a bad value can stop a box booting normally until
+fixed over serial. No guarantee for boxes other than the reference device.</li>
+<li>The <code>unlock_code</code>, <code>triggers</code>, and profile values are specific to the reference box and
+<strong>may be wrong for other hardware</strong>. Start with <code>detect</code>.</li>
+<li>LED behaviour, timing, and serial reliability vary with wiring, cable length, and logic levels.</li>
+<li>Not tested across MicroPython versions beyond the one it was built on, nor on Pico clones.</li>
+</ul>
+<p>Because of this, the tool shows you everything before it writes, keeps a log, and refuses unrecognised hardware
+by default. If something goes wrong, include <code>session.log</code> and the serial output in any report.</p>
+</div>
+
+<h2>Source — <code>main.py</code></h2>
+<p>Copy this to the Pico as <code>main.py</code>.</p>
+<div class="codeblock"><button class="copy-btn">Copy</button><pre id="main-py"># main.py - Raspberry Pi Pico (MicroPython)
+# Serial unlock tool for Broadcom BOLT bootloader set-top boxes.
+#
+# What it does:
+#   The Pico sits on the box&#x27;s serial console (UART), interrupts the automatic
+#   boot, and drops the box to the BOLT&gt; bootloader prompt. Once BOLT&gt; is
+#   reached it goes TRANSPARENT: everything you (or another program) type on the
+#   Pico&#x27;s USB serial is passed straight to the box, and everything the box says
+#   is passed straight back. From there a next step can run any BOLT command.
+#
+#   Everything that crosses the Pico in either direction is echoed to the Pico&#x27;s
+#   USB serial console AND appended to a log file on the Pico&#x27;s flash
+#   (session.log by default), so you can verify what happened or send the log to
+#   someone for a bug report. If the flash can&#x27;t be written, the serial echo
+#   still works.
+#
+# Boots to a `pico&gt;` console and does NOTHING to the box until commanded.
+# Commands:
+#   unlock    reach BOLT&gt; (interrupt the boot), then go transparent. No changes.
+#   detect    read + show the box&#x27;s identity, change nothing
+#   apply     write the NVRAM variables listed in config.json &quot;writes&quot;
+#             (backs up current values first, shows them, 5 s cancel window,
+#              writes + reads back each). Empty by default = does nothing.
+#   revert    restore NVRAM variables from the backup saved by a previous &#x27;apply&#x27;
+#   bridge    transparent terminal to the box (Ctrl-] returns to pico&gt;)
+#   log       show the log file name / size
+#   show | save | help
+#
+# Serial: 115200 8N1, no flow control.  Wiring (3.3 V logic ONLY):
+#   Pico GP0 (pin 1, TX) -&gt; box serial RX
+#   Pico GP1 (pin 2, RX) -&gt; box serial TX
+#   Pico GND (pin 3)     -&gt; box GND
+#   Never connect 5 V / VCC. TX/RX are crossed. If nothing appears, swap GP0&lt;-&gt;GP1.
+#
+# SAFETY: &#x27;apply&#x27; writes persistent NVRAM (setenv -p). It prints the exact lines
+# first and gives a cancel window, backs up the old values, and reads back what
+# it wrote. It refuses to change a box that does not match a known profile
+# (unless require_profile is set false). See README.md for what is tested and
+# what is not. This interacts with device firmware - use at your own risk.
+
+from machine import UART, Pin
+import time, sys, select, json
+
+# ============================ settings / flash config ============================
+DEFAULTS = {
+    &quot;baud&quot;:            115200,
+    &quot;unlock_code&quot;:     &quot;28392221221&quot;,   # key sequence sent to break into BOLT on the reference box
+    &quot;prompt&quot;:          &quot;BOLT&gt;&quot;,
+    &quot;triggers&quot;:        [&quot;Automatic startup canceled&quot;, &quot;Auto startup canceled&quot;,
+                        &quot;Starting HYBROAD&quot;, &quot;HYBROAD&quot;],
+    &quot;reach_timeout_s&quot;: 180,
+    &quot;interrupt_s&quot;:     5,                # cancel window before any write
+    &quot;line_ending&quot;:     &quot;CR&quot;,             # CR | LF | CRLF | NONE  (sent after each bridged line)
+    &quot;logfile&quot;:         &quot;session.log&quot;,    # on the Pico&#x27;s flash; &quot;&quot; disables file logging
+    &quot;require_profile&quot;: True,             # refuse &#x27;apply&#x27;/&#x27;revert&#x27; on an unrecognised box
+    # NVRAM writes for &#x27;apply&#x27;. Each entry is [NAME, VALUE]; VALUE &quot;&quot; means unset.
+    # Empty by default so a fresh install writes nothing. Fill this in for your
+    # own next step. Example (writes a persistent USB-boot command):
+    #   &quot;writes&quot;: [[&quot;RUNLEVEL&quot;, &quot;1&quot;],
+    #              [&quot;STARTUP&quot;,  &quot;waitusb -t=10 &amp;&amp; batch -fatfs usbdisk0:key/boot.txt&quot;]]
+    &quot;writes&quot;:          [],
+    # backups filled in automatically by &#x27;apply&#x27; so &#x27;revert&#x27; can restore:
+    &quot;orig_values&quot;:     {},
+}
+CONFIG_FILE = &quot;config.json&quot;
+ESCAPE = &quot;\x1d&quot;                    # Ctrl-]
+
+# Known device profiles. &#x27;apply&#x27;/&#x27;revert&#x27; only proceed on a match (unless
+# require_profile is false). This is the box the tool was developed against;
+# add your own board here. The match keys are BOLT &#x27;printenv&#x27; variables.
+PROFILES = [
+    {
+        &quot;name&quot;:  &quot;Broadcom BCM7252 HYBROAD eMMC box (reference device)&quot;,
+        &quot;match&quot;: {&quot;BOARDNAME&quot;: &quot;BCM97252S_HYBROAD_EMMC&quot;, &quot;CHIP_FAMILY_ID&quot;: &quot;74390011&quot;},
+        &quot;expect&quot;: {&quot;MEMORYSIZE&quot;: &quot;3072&quot;},        # soft check, warn only
+    },
+]
+# =================================================================================
+
+cfg = dict(DEFAULTS)
+def load_config():
+    try:
+        with open(CONFIG_FILE) as f:
+            for k, v in json.load(f).items():
+                cfg[k] = v
+        return True
+    except Exception:
+        return False
+
+def save_config():
+    try:
+        with open(CONFIG_FILE, &quot;w&quot;) as f:
+            json.dump(cfg, f)
+        return True
+    except Exception as e:
+        log(&quot;could not save config: %s&quot; % e); return False
+
+loaded = load_config()
+uart = UART(0, baudrate=cfg[&quot;baud&quot;], bits=8, parity=None, stop=1, tx=Pin(0), rx=Pin(1), rxbuf=8192)
+try:
+    led = Pin(&quot;LED&quot;, Pin.OUT)
+except Exception:
+    led = Pin(25, Pin.OUT)
+out = sys.stdout
+poll = select.poll(); poll.register(sys.stdin, select.POLLIN)
+
+# ---- logging: tee everything to USB serial AND (if possible) to a flash file ----
+logf = None
+LOG_OK = False
+_last_flush = time.ticks_ms()
+def _open_log():
+    global logf, LOG_OK
+    name = cfg.get(&quot;logfile&quot;, &quot;&quot;)
+    if not name:
+        logf = None; LOG_OK = False; return
+    try:
+        logf = open(name, &quot;a&quot;)
+        logf.write(&quot;\r\n==== session start ====\r\n&quot;); logf.flush()
+        LOG_OK = True
+    except Exception:
+        logf = None; LOG_OK = False
+def _tee(s):
+    global _last_flush
+    if logf is not None:
+        try:
+            logf.write(s)
+            if time.ticks_diff(time.ticks_ms(), _last_flush) &gt; 1000:
+                logf.flush(); _last_flush = time.ticks_ms()
+        except Exception:
+            pass
+_open_log()
+
+def w(s):            # write to console + log
+    out.write(s); _tee(s)
+def log(m):
+    w(&quot;\r\n[pico] &quot; + m + &quot;\r\n&quot;)
+    if logf is not None:
+        try: logf.flush()
+        except Exception: pass
+def echo(d):         # box -&gt; console + log
+    w(d.decode(&quot;ascii&quot;, &quot;replace&quot;))
+def getch(): return sys.stdin.read(1) if poll.poll(0) else None
+def drain():
+    while uart.any(): echo(uart.read())
+def ending(): return {&quot;CR&quot;: b&quot;\r&quot;, &quot;LF&quot;: b&quot;\n&quot;, &quot;CRLF&quot;: b&quot;\r\n&quot;, &quot;NONE&quot;: b&quot;&quot;}.get(cfg[&quot;line_ending&quot;], b&quot;\r&quot;)
+
+def read_line(p=&quot;pico&gt; &quot;):
+    w(&quot;\r\n&quot; + p); line = &quot;&quot;
+    while True:
+        drain()
+        c = getch()
+        if c is None: time.sleep_ms(5); continue
+        if c in (&quot;\r&quot;, &quot;\n&quot;): w(&quot;\r\n&quot;); return line.strip()
+        if c in (&quot;\x7f&quot;, &quot;\x08&quot;):
+            if line: line = line[:-1]; w(&quot;\x08 \x08&quot;)
+        else: line += c; w(c)
+
+# ---- BOLT send + collect one command&#x27;s output up to the next prompt ----
+def send_collect(cmd, timeout_s=12):
+    time.sleep_ms(120); drain()
+    uart.write(cmd.encode(&quot;ascii&quot;, &quot;replace&quot;) + b&quot;\r&quot;)
+    prompt = cfg[&quot;prompt&quot;].encode(&quot;ascii&quot;)
+    start = time.ticks_ms(); buf = b&quot;&quot;; tail = b&quot;&quot;
+    while time.ticks_diff(time.ticks_ms(), start) &lt; timeout_s * 1000:
+        if uart.any():
+            c = uart.read(); echo(c); buf += c; tail = (tail + c)[-64:]
+            if prompt in tail: break
+        else: time.sleep_ms(5)
+    return buf.decode(&quot;ascii&quot;, &quot;replace&quot;)
+
+def env_value(name):
+    &quot;&quot;&quot;Return the value of a BOLT env var, or &#x27;&#x27; if empty/unset.&quot;&quot;&quot;
+    txt = send_collect(&quot;printenv %s&quot; % name)
+    tag = name + &quot; =&quot;
+    for ln in txt.splitlines():
+        if tag in ln:
+            return ln.split(&quot;=&quot;, 1)[1].strip()
+    return &quot;&quot;
+
+# ---- reach the BOLT prompt (interrupt the automatic boot) ----
+def reach_bolt():
+    prompt = cfg[&quot;prompt&quot;].encode(&quot;ascii&quot;)
+    trigs = [t.encode(&quot;ascii&quot;) for t in cfg[&quot;triggers&quot;]]
+    log(&quot;power on / reset the box now - reaching %s (up to %ds)&quot; % (cfg[&quot;prompt&quot;], cfg[&quot;reach_timeout_s&quot;]))
+    buf = b&quot;&quot;; triggered = False
+    deadline = time.ticks_add(time.ticks_ms(), cfg[&quot;reach_timeout_s&quot;] * 1000)
+    last = time.ticks_ms(); blink = 0
+    while time.ticks_diff(deadline, time.ticks_ms()) &gt; 0:
+        if getch() == ESCAPE: log(&quot;aborted&quot;); return False
+        if uart.any():
+            c = uart.read(); echo(c); buf = (buf + c)[-8192:]
+            if prompt in buf: log(&quot;reached %s&quot; % cfg[&quot;prompt&quot;]); return True
+        uart.write(b&quot;\x03&quot;); blink += 1; led.value((blink &gt;&gt; 2) &amp; 1)
+        if not triggered and any(t in buf for t in trigs):
+            triggered = True; log(&quot;boot trigger seen - sending unlock code&quot;)
+        if triggered and time.ticks_diff(time.ticks_ms(), last) &gt; 1500:
+            last = time.ticks_ms()
+            for ch in cfg[&quot;unlock_code&quot;]:
+                uart.write(ch.encode()); time.sleep_ms(10)
+            uart.write(b&quot;\r&quot;)
+        time.sleep_ms(30)
+    log(&quot;TIMED OUT reaching %s - check wiring / swap GP0&lt;-&gt;GP1 / 3.3 V&quot; % cfg[&quot;prompt&quot;]); return False
+
+# ---- detect + verify the device against the profiles ----
+def detect():
+    log(&quot;reading device identity...&quot;)
+    ident = {}
+    for v in (&quot;BOARDNAME&quot;, &quot;CHIP_FAMILY_ID&quot;, &quot;BOLT_VERSION&quot;, &quot;MEMORYSIZE&quot;,
+              &quot;KERNEL&quot;, &quot;ROOTFS&quot;, &quot;RUNLEVEL&quot;, &quot;STARTUP&quot;):
+        ident[v] = env_value(v)
+    for p in PROFILES:
+        if all(ident.get(k, &quot;&quot;) == val for k, val in p[&quot;match&quot;].items()):
+            for k, val in p.get(&quot;expect&quot;, {}).items():
+                if ident.get(k, &quot;&quot;) != val:
+                    log(&quot;note: %s is %r, expected %r (continuing)&quot; % (k, ident.get(k, &quot;&quot;), val))
+            log(&quot;matched profile: %s&quot; % p[&quot;name&quot;])
+            return p, ident
+    log(&quot;NO MATCHING PROFILE - this device is not recognised.&quot;)
+    log(&quot;  read: BOARDNAME=%r CHIP_FAMILY_ID=%r BOLT=%r&quot; %
+        (ident.get(&quot;BOARDNAME&quot;), ident.get(&quot;CHIP_FAMILY_ID&quot;), ident.get(&quot;BOLT_VERSION&quot;)))
+    return None, ident
+
+def cancel_window():
+    secs = cfg[&quot;interrupt_s&quot;]
+    log(&quot;press any key within %ds to CANCEL and drop to console (otherwise proceeding)...&quot; % secs)
+    end = time.ticks_add(time.ticks_ms(), secs * 1000)
+    while time.ticks_diff(end, time.ticks_ms()) &gt; 0:
+        if getch() is not None:
+            return False
+        led.toggle(); time.sleep_ms(120)
+    led.on()
+    return True
+
+def write_verify(name, value):
+    cmd = &#x27;setenv -p %s &quot;%s&quot;&#x27; % (name, value) if value != &quot;&quot; else &#x27;unsetenv %s&#x27; % name
+    log(&quot;writing: &quot; + cmd)
+    send_collect(cmd)
+    got = env_value(name)
+    ok = (got == value)
+    log(&quot;readback %s = %r  (%s)&quot; % (name, got, &quot;OK&quot; if ok else &quot;MISMATCH&quot;))
+    return ok
+
+# ---- unlock: reach BOLT&gt;, then go transparent (no changes) ----
+def unlock():
+    if not reach_bolt():
+        return
+    log(&quot;BOLT prompt is live. Going transparent - the next step can run commands.&quot;)
+    led.on()
+    bridge()
+
+# ---- apply: write the NVRAM variables configured in cfg[&quot;writes&quot;] ----
+def apply():
+    writes = cfg.get(&quot;writes&quot;, [])
+    if not writes:
+        log(&quot;nothing to write: cfg[&#x27;writes&#x27;] is empty. Edit config.json to add [NAME, VALUE] pairs.&quot;)
+        return
+    if not reach_bolt():
+        return
+    prof, ident = detect()
+    if prof is None and cfg.get(&quot;require_profile&quot;, True):
+        log(&quot;unrecognised box and require_profile is true - refusing to write. Going transparent.&quot;)
+        bridge(); return
+    # back up current values once, so &#x27;revert&#x27; can restore
+    backup = {}
+    for item in writes:
+        name = item[0]
+        backup[name] = ident.get(name, env_value(name))
+    cfg[&quot;orig_values&quot;] = backup
+    save_config()
+    log(&quot;backed up current values (saved to flash for &#x27;revert&#x27;): %r&quot; % backup)
+    # show exactly what will be written
+    w(&quot;\r\n  about to write (persistent NVRAM):\r\n&quot;)
+    for item in writes:
+        name = item[0]; value = item[1] if len(item) &gt; 1 else &quot;&quot;
+        if value == &quot;&quot;:
+            w(&quot;    unsetenv %s\r\n&quot; % name)
+        else:
+            w(&#x27;    setenv -p %s &quot;%s&quot;\r\n&#x27; % (name, value))
+    if not cancel_window():
+        log(&quot;cancelled - no changes made&quot;); bridge(); return
+    # write + verify each, stop on the first mismatch
+    for item in writes:
+        name = item[0]; value = item[1] if len(item) &gt; 1 else &quot;&quot;
+        if not write_verify(name, value):
+            log(&quot;readback failed on %s - stopping, no further changes. Do not power off; use &#x27;revert&#x27;.&quot; % name)
+            bridge(); return
+    log(&quot;all values written and read back OK.&quot;)
+    bridge()
+
+def revert():
+    backup = cfg.get(&quot;orig_values&quot;, {})
+    if not backup:
+        log(&quot;no saved backup to revert to. &#x27;revert&#x27; only restores values that a previous &#x27;apply&#x27; saved.&quot;)
+        return
+    if not reach_bolt():
+        return
+    detect()
+    w(&quot;\r\n  about to restore (persistent NVRAM):\r\n&quot;)
+    for name, value in backup.items():
+        if value == &quot;&quot;:
+            w(&quot;    unsetenv %s\r\n&quot; % name)
+        else:
+            w(&#x27;    setenv -p %s &quot;%s&quot;\r\n&#x27; % (name, value))
+    if not cancel_window():
+        log(&quot;cancelled&quot;); bridge(); return
+    for name, value in backup.items():
+        write_verify(name, value)
+    log(&quot;revert done.&quot;)
+    bridge()
+
+def bridge():
+    log(&quot;transparent - type to the box; Ctrl-] returns to pico&gt;&quot;)
+    line = &quot;&quot;
+    while True:
+        if uart.any(): echo(uart.read())
+        c = getch()
+        if c is None: time.sleep_ms(3); continue
+        if c == ESCAPE: w(&quot;\r\n&quot;); log(&quot;left transparent mode&quot;); return
+        if c in (&quot;\r&quot;, &quot;\n&quot;): uart.write(line.encode(&quot;ascii&quot;, &quot;replace&quot;) + ending()); line = &quot;&quot;
+        elif c in (&quot;\x7f&quot;, &quot;\x08&quot;): line = line[:-1]
+        else: line += c
+
+HELP = &quot;commands: unlock | detect | apply | revert | bridge | log | show | save | help&quot;
+def show_config():
+    w(&quot;\r\n--- settings ---\r\n&quot;)
+    for k in (&quot;baud&quot;, &quot;prompt&quot;, &quot;unlock_code&quot;, &quot;interrupt_s&quot;, &quot;line_ending&quot;,
+              &quot;logfile&quot;, &quot;require_profile&quot;):
+        w(&quot;  %-14s = %s\r\n&quot; % (k, cfg[k]))
+    w(&quot;  triggers      = %s\r\n&quot; % &quot;, &quot;.join(cfg[&quot;triggers&quot;]))
+    w(&quot;  writes        = %s\r\n&quot; % cfg.get(&quot;writes&quot;, []))
+    w(&quot;  orig_values   = %s\r\n&quot; % cfg.get(&quot;orig_values&quot;, {}))
+
+def show_log():
+    name = cfg.get(&quot;logfile&quot;, &quot;&quot;)
+    if not name:
+        log(&quot;file logging disabled (logfile is empty). Serial echo only.&quot;); return
+    if not LOG_OK:
+        log(&quot;could not open %s on flash - serial echo only (copy from the screen for a report).&quot; % name); return
+    try:
+        import os
+        sz = os.stat(name)[6]
+        log(&quot;logging to %s on the Pico drive (%d bytes). Copy it off to share / file a bug.&quot; % (name, sz))
+    except Exception:
+        log(&quot;logging to %s on the Pico drive. Copy it off to share / file a bug.&quot; % name)
+
+def console():
+    log(&quot;ready. &quot; + HELP)
+    if loaded: log(&quot;settings loaded from flash&quot;)
+    show_log()
+    while True:
+        cmd = read_line()
+        if not cmd: continue
+        n = cmd.split(&quot; &quot;, 1)[0].lower()
+        if   n == &quot;help&quot;:    log(HELP)
+        elif n == &quot;show&quot;:    show_config()
+        elif n == &quot;log&quot;:     show_log()
+        elif n == &quot;detect&quot;:
+            if reach_bolt(): detect(); bridge()
+        elif n == &quot;unlock&quot; or n == &quot;open&quot;: unlock()
+        elif n == &quot;apply&quot; or n == &quot;usbboot&quot;: apply()
+        elif n == &quot;revert&quot;:  revert()
+        elif n == &quot;bridge&quot;:  bridge()
+        elif n == &quot;save&quot;:    log(&quot;saved&quot; if save_config() else &quot;save failed&quot;)
+        else:                log(&quot;unknown. &quot; + HELP)
+
+# ============================ main ============================
+time.sleep_ms(200); drain()
+console()
+</pre></div>
+
+<h2>Source — <code>config.json</code></h2>
+<p>Copy this to the Pico as <code>config.json</code>.</p>
+<div class="codeblock"><button class="copy-btn">Copy</button><pre id="config-json">{
+  &quot;baud&quot;: 115200,
+  &quot;unlock_code&quot;: &quot;28392221221&quot;,
+  &quot;prompt&quot;: &quot;BOLT&gt;&quot;,
+  &quot;triggers&quot;: [&quot;Automatic startup canceled&quot;, &quot;Auto startup canceled&quot;, &quot;Starting HYBROAD&quot;, &quot;HYBROAD&quot;],
+  &quot;reach_timeout_s&quot;: 180,
+  &quot;interrupt_s&quot;: 5,
+  &quot;line_ending&quot;: &quot;CR&quot;,
+  &quot;logfile&quot;: &quot;session.log&quot;,
+  &quot;require_profile&quot;: true,
+  &quot;writes&quot;: [],
+  &quot;orig_values&quot;: {}
+}
+</pre></div>
+
+<h2>Example output — <code>sample-session.log</code></h2>
+<div class="codeblock"><button class="copy-btn">Copy</button><pre>==== sample session (sanitized) ====
+This is an example of what the Pico prints to the USB console and writes to
+session.log on a successful &quot;detect&quot; run against the reference box. Unit-specific
+values (board serial, MAC address) have been replaced with X&#x27;s.
+
+[pico] ready. commands: unlock | detect | apply | revert | bridge | log | show | save | help
+[pico] logging to session.log on the Pico drive (0 bytes). Copy it off to share / file a bug.
+
+pico&gt; detect
+[pico] power on / reset the box now - reaching BOLT&gt; (up to 180s)
+CPU 01
+BCM74390011
+...
+BOLT v1.05 v1.05 LOCAL BUILD
+Board: BCM97252S_HYBROAD_EMMC
+SYS_CTRL: product=72521, family=7439b1, strap=000000bc,
+CPU: 2x A15, 1719 MHz
+******************************************
+Automatic startup canceled via Ctrl-C
+[pico] boot trigger seen - sending unlock code
+[pico] reached BOLT&gt;
+[pico] reading device identity...
+[pico] matched profile: Broadcom BCM7252 HYBROAD eMMC box (reference device)
+
+===== printenv (abridged) =====
+        BOLT_VERSION 1.05.915
+            RUNLEVEL 4
+      KERNEL0VERSION 3.7.6846
+      KERNEL1VERSION 3.7.6846
+         ROOT0FSTYPE ext4
+             BOARDSN XXXXXXXXX
+         WIFI_VENDOR ITON
+      CHIP_FAMILY_ID 74390011
+           BOARDNAME BCM97252S_HYBROAD_EMMC
+          MEMORYSIZE 3072
+         ETH0_HWADDR XX:XX:XX:XX:XX:XX
+*** command status = 0
+BOLT&gt;
+
+[pico] transparent - type to the box; Ctrl-] returns to pico&gt;
+</pre></div>
+
+<h2>Verifying the download is intact</h2>
+<div class="card">
+<p>The release includes <code>SHA256SUMS</code> (a SHA-256 for every file) and <code>RELEASE-ID.txt</code>
+(a short id derived from those sums). To check nothing was altered:</p>
+<div class="codeblock"><button class="copy-btn">Copy</button><pre># Linux / macOS, from inside the pico-bolt-unlock folder:
+sha256sum -c SHA256SUMS
+
+# Windows PowerShell (check one file):
+Get-FileHash main.py -Algorithm SHA256</pre></div>
+<p>Compare the short id in <code>RELEASE-ID.txt</code> with whoever gave you the release. If any sum or the id
+differs, the files were changed — don't trust them.</p>
+</div>
+
+<footer>
+<p>License: GPL-3.0-or-later (see <code>LICENSE</code>).</p>
+</footer>
+
+</div>
+<script>
+document.querySelectorAll('.copy-btn').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    var pre = btn.parentElement.querySelector('pre');
+    var text = pre.textContent;
+    var done = function () {
+      var old = btn.textContent;
+      btn.textContent = 'Copied'; btn.classList.add('done');
+      setTimeout(function () { btn.textContent = old; btn.classList.remove('done'); }, 1400);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { fallback(text, done); });
+    } else { fallback(text, done); }
+  });
+});
+function fallback(text, done) {
+  var ta = document.createElement('textarea');
+  ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.focus(); ta.select();
+  try { document.execCommand('copy'); done(); } catch (e) {}
+  document.body.removeChild(ta);
+}
+</script>
+</body>
+</html>

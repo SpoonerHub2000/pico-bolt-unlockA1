@@ -1,0 +1,13 @@
+{
+  "baud": 115200,
+  "unlock_code": "28392221221",
+  "prompt": "BOLT>",
+  "triggers": ["Automatic startup canceled", "Auto startup canceled", "Starting HYBROAD", "HYBROAD"],
+  "reach_timeout_s": 180,
+  "interrupt_s": 5,
+  "line_ending": "CR",
+  "logfile": "session.log",
+  "require_profile": true,
+  "writes": [],
+  "orig_values": {}
+}

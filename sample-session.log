@@ -1,0 +1,40 @@
+==== sample session (sanitized) ====
+This is an example of what the Pico prints to the USB console and writes to
+session.log on a successful "detect" run against the reference box. Unit-specific
+values (board serial, MAC address) have been replaced with X's.
+
+[pico] ready. commands: unlock | detect | apply | revert | bridge | log | show | save | help
+[pico] logging to session.log on the Pico drive (0 bytes). Copy it off to share / file a bug.
+
+pico> detect
+[pico] power on / reset the box now - reaching BOLT> (up to 180s)
+CPU 01
+BCM74390011
+...
+BOLT v1.05 v1.05 LOCAL BUILD
+Board: BCM97252S_HYBROAD_EMMC
+SYS_CTRL: product=72521, family=7439b1, strap=000000bc,
+CPU: 2x A15, 1719 MHz
+******************************************
+Automatic startup canceled via Ctrl-C
+[pico] boot trigger seen - sending unlock code
+[pico] reached BOLT>
+[pico] reading device identity...
+[pico] matched profile: Broadcom BCM7252 HYBROAD eMMC box (reference device)
+
+===== printenv (abridged) =====
+        BOLT_VERSION 1.05.915
+            RUNLEVEL 4
+      KERNEL0VERSION 3.7.6846
+      KERNEL1VERSION 3.7.6846
+         ROOT0FSTYPE ext4
+             BOARDSN XXXXXXXXX
+         WIFI_VENDOR ITON
+      CHIP_FAMILY_ID 74390011
+           BOARDNAME BCM97252S_HYBROAD_EMMC
+          MEMORYSIZE 3072
+         ETH0_HWADDR XX:XX:XX:XX:XX:XX
+*** command status = 0
+BOLT>
+
+[pico] transparent - type to the box; Ctrl-] returns to pico>
